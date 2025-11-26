@@ -6,3 +6,4 @@
 # Patches added in this section will be executed after doctypes are migrated
 # add Actual Structure layout to Salary Slip
 library_management.patches.v1_0.create_actual_structure_on_salary_slip
+library_management.patches.v1_0.add_base_field_to_actual_structure

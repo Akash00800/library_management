@@ -5,6 +5,87 @@ app_description = "App For Managing Library"
 app_email = "akashper008@gmail.com"
 app_license = "mit"
 
+doctype_js = {
+    "Library Member": "public/js/library_member.js",
+    "Library Transaction": "public/js/library_transaction.js",
+    "Library Member": "public/js/library_member_list.js"
+}
+
+def patch_items():
+    import library_management.patches.item_patch
+
+after_migrate = [
+    "library_management.custom.item_custom_fields.create_custom_fields",
+    "library_management.custom.create_sales_fields.create_custom_fields",
+    "library_management.hooks.patch_items"
+]
+
+fixtures = ["Custom Field"]
+
+page_js = {
+    "my-library-page": "public/js/my_library_page.js"
+}
+website_context = {
+    "my_value": "This is injected from Python"
+}
+doc_events = {
+    "Sales Invoice": {
+        "before_insert": "library_management.api.copy_purity_stone_weight"
+    },
+    "Salary Slip": {
+        "validate": "library_management.salary_helpers.populate_actual_structure_from_salary_structure",
+        # optionally also "onload": ... if you want UI load-time population,
+        # or "before_save": ...
+    }
+}
+
+
+
+# doc_events = {
+#     "Sales Invoice": {
+#         "before_insert": "library_management.api.copy_custom_fields_from_sales_order"
+#     }}
+
+override_whitelisted_methods = {}
+
+# Import monkey patch so it runs on startup
+from .patches import item_patch
+
+
+fixtures = [
+    {
+        "dt": "Custom Field",
+        "filters": [
+            ["name", "in", [
+                "Item-purity",
+                "Item-stone_weight",
+                "Sales Order Item-purity",
+                "Sales Order Item-stone_weight",
+                "Sales Invoice Item-purity",
+                "Sales Invoice Item-stone_weight"
+            ]]
+        ]
+    }
+]
+
+# hooks.py
+# Map custom fields from Sales Order Item → Sales Invoice Item
+custom_field_map = {
+    "Sales Order Item": {
+        "Sales Invoice Item": ["purity", "stone_weight"]
+    }
+}
+
+
+# Add custom endpoint
+override_whitelisted_methods.update({
+    "your_app.api.quotation_material_cost.update_material_cost_from_quotation": "your_app.api.quotation_material_cost.update_material_cost_from_quotation"
+})
+
+# my_custom_app/hooks.py
+
+
+
 # Apps
 # ------------------
 

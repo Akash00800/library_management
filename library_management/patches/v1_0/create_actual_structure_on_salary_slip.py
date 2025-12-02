@@ -1,15 +1,14 @@
-# Patch: add_actual_structure_to_salary_slip.py
-# Path: your_app/patches/v1_0/add_actual_structure_to_salary_slip.py
-# Paste this file into your custom app (replace `your_app` with your app package name)
-# Then add the import path to your_app/patches.txt and run `bench --site <site> migrate`.
-
+# apps/library_management/library_management/patches/v1_0/create_actual_structure_on_salary_slip.py
 from __future__ import unicode_literals
 import frappe
 import traceback
 
-
 def execute():
-    """Patch entry point. Idempotent: safe to run multiple times."""
+    """
+    Idempotent patch: ensure Actual Structure child DocType exists with required fields,
+    and add Custom Fields on Salary Slip to show Actual Structure (two tables) plus
+    Actual Gross Pay and Actual Total Deduction fields laid out side-by-side under the tables.
+    """
     try:
         frappe.reload_doc('core', 'doctype', 'custom_field')
         create_or_update_actual_structure_child()
@@ -17,20 +16,15 @@ def execute():
         create_layout_and_table_fields()
         frappe.db.commit()
         frappe.clear_cache(doctype="Salary Slip")
-        frappe.msgprint("Patch completed: Actual Structure added to Salary Slip")
+        frappe.msgprint("Patch completed: Actual Structure ensured on Salary Slip")
     except Exception:
         frappe.db.rollback()
-        frappe.log_error(traceback.format_exc(), 'add_actual_structure_to_salary_slip failed')
+        frappe.log_error(traceback.format_exc(), 'create_actual_structure_on_salary_slip failed')
         raise
 
 
-# -------------------------
-# Child DocType creation
-# -------------------------
-
 def create_or_update_actual_structure_child():
     dt_name = "Actual Structure"
-    # determine module from Salary Slip's module so DOCTYPE belongs to correct app
     try:
         ss_meta = frappe.get_meta('Salary Slip')
         module_name = getattr(ss_meta, 'module', frappe.local.site)
@@ -40,8 +34,7 @@ def create_or_update_actual_structure_child():
     fields_def = [
         {"fieldname": "salary_component", "label": "Component", "fieldtype": "Link", "options": "Salary Component", "reqd": 0},
         {"fieldname": "amount", "label": "Amount", "fieldtype": "Currency"},
-        {"fieldname": "abbr", "label": "Abbr", "fieldtype": "Data"},
-        {"fieldname": "year_to_date", "label": "Year To Date", "fieldtype": "Currency"},
+        {"fieldname": "base", "label": "Base", "fieldtype": "Currency", "in_list_view": 1}
     ]
 
     if not frappe.db.exists('DocType', dt_name):
@@ -58,8 +51,8 @@ def create_or_update_actual_structure_child():
         frappe.db.commit()
         frappe.log("Created DocType: %s" % dt_name)
     else:
-        # ensure fields exist on the child table
-        meta = frappe.get_meta(dt_name)
+        # ensure missing fields exist
+        meta = frappe.get_doc('DocType', dt_name)
         existing = {f.fieldname: f for f in meta.fields}
         added = False
         for f in fields_def:
@@ -72,26 +65,19 @@ def create_or_update_actual_structure_child():
             frappe.log('Added missing fields to %s' % dt_name)
 
 
-# -------------------------
-# Ensure child fields show in list view and order
-# -------------------------
-
 def ensure_child_fields():
     dt_name = 'Actual Structure'
     if not frappe.db.exists('DocType', dt_name):
         frappe.throw("Child DocType not found: %s" % dt_name)
 
     meta = frappe.get_doc('DocType', dt_name)
-    # ensure fields exist and are visible in list view with desired order
     desired_order = [
         ('salary_component', 'Link', 'Salary Component'),
         ('amount', 'Currency', None),
-        ('abbr', 'Data', None),
-        ('year_to_date', 'Currency', None),
+        ('base', 'Currency', None),
     ]
 
     existing = {f.fieldname: f for f in meta.fields}
-    max_idx = max([getattr(f, 'idx', 0) or 0 for f in meta.fields] + [0])
     changed = False
 
     for i, (fname, ftype, fopts) in enumerate(desired_order, start=1):
@@ -103,14 +89,12 @@ def ensure_child_fields():
             if getattr(f, 'idx', None) != i:
                 f.idx = i
                 changed = True
-            # sync type/options if missing
             if getattr(f, 'fieldtype', None) != ftype:
                 f.fieldtype = ftype
                 if fopts:
                     f.options = fopts
                 changed = True
         else:
-            # add missing field
             fld = {
                 'fieldname': fname,
                 'label': fname.replace('_', ' ').title(),
@@ -128,25 +112,30 @@ def ensure_child_fields():
         frappe.log('Updated Actual Structure fields (in_list_view and idx)')
 
 
-# -------------------------
-# Create layout: Section + two columns + two table fields
-# -------------------------
-
 def create_layout_and_table_fields():
+    """
+    Create the Actual Structure section and the two custom Table fields (earnings & deductions)
+    on Salary Slip, plus Actual Gross Pay and Actual Total Deduction arranged side-by-side.
+    This function is idempotent and will update existing Custom Field records if necessary.
+    """
     target = 'Salary Slip'
-    # anchor tab
     anchor = 'earnings_and_deductions_tab'
 
-    # helper to create/update custom field
     def upsert_cf(payload):
+        # key unique id used by Custom Field doctype: dt-fieldname
         key = f"{payload['dt']}-{payload['fieldname']}"
         if frappe.db.exists('Custom Field', key):
             cf = frappe.get_doc('Custom Field', key)
             changed = False
-            for k, v in payload.items():
-                if k in ('label', 'insert_after', 'options', 'fieldtype', 'hidden', 'permlevel') and getattr(cf, k, None) != v:
-                    setattr(cf, k, v)
+            # update a small set of attributes if they differ (safe idempotent update)
+            for k in ('label', 'insert_after', 'options', 'fieldtype', 'hidden', 'permlevel', 'read_only', 'precision'):
+                if k in payload and getattr(cf, k, None) != payload.get(k):
+                    setattr(cf, k, payload.get(k))
                     changed = True
+            # also update default if provided
+            if 'default' in payload and (getattr(cf, 'default', None) != str(payload.get('default'))):
+                cf.default = str(payload.get('default') or "")
+                changed = True
             if changed:
                 cf.save(ignore_permissions=True)
                 frappe.log('Updated Custom Field: %s' % key)
@@ -154,75 +143,108 @@ def create_layout_and_table_fields():
             frappe.get_doc(payload).insert(ignore_permissions=True)
             frappe.log('Created Custom Field: %s' % key)
 
-    # 1. Section Break
-    sec = {
+    # Section: Actual Structure (anchor inside Earnings & Deductions tab)
+    upsert_cf({
+        'doctype': 'Custom Field', 'dt': target, 'fieldname': 'section_actual_structure',
+        'label': 'Actual Structure', 'fieldtype': 'Section Break', 'insert_after': anchor,
+        'permlevel': 0, 'hidden': 0
+    })
+
+    # left column break
+    upsert_cf({
+        'doctype': 'Custom Field', 'dt': target, 'fieldname': 'col_actual_structure_left',
+        'label': 'Column Break', 'fieldtype': 'Column Break', 'insert_after': 'section_actual_structure',
+        'permlevel': 0, 'hidden': 0
+    })
+
+    # Actual Structure earnings (top left) -> points to Actual Structure child table
+    upsert_cf({
+        'doctype': 'Custom Field', 'dt': target, 'fieldname': 'actual_structure_earnings',
+        'label': 'Earnings', 'fieldtype': 'Table', 'insert_after': 'col_actual_structure_left',
+        'options': 'Actual Structure', 'permlevel': 0, 'hidden': 0
+    })
+
+    # right column break (to allow a two-column layout)
+    upsert_cf({
+        'doctype': 'Custom Field', 'dt': target, 'fieldname': 'col_actual_structure_right',
+        'label': 'Column Break', 'fieldtype': 'Column Break', 'insert_after': 'actual_structure_earnings',
+        'permlevel': 0, 'hidden': 0
+    })
+
+    # Actual Structure deductions (top right)
+    upsert_cf({
+        'doctype': 'Custom Field', 'dt': target, 'fieldname': 'actual_structure_deductions',
+        'label': 'Deductions', 'fieldtype': 'Table', 'insert_after': 'col_actual_structure_right',
+        'options': 'Actual Structure', 'permlevel': 0, 'hidden': 0
+    })
+
+    # --- Actual Structure Totals (clean layout) ---
+    # Section heading under the two Actual Structure tables
+    upsert_cf({
         'doctype': 'Custom Field',
         'dt': target,
-        'fieldname': 'section_actual_structure',
-        'label': 'Actual Structure',
+        'fieldname': 'section_actual_structure_totals',
+        'label': 'Totals',
         'fieldtype': 'Section Break',
-        'insert_after': anchor,
+        'insert_after': 'actual_structure_deductions',
         'permlevel': 0,
         'hidden': 0
-    }
-    upsert_cf(sec)
+    })
 
-    # 2. Left Column Break
-    col_left = {
+    # left column for the gross field
+    upsert_cf({
         'doctype': 'Custom Field',
         'dt': target,
-        'fieldname': 'col_actual_structure_left',
+        'fieldname': 'col_actual_structure_totals_left',
         'label': 'Column Break',
         'fieldtype': 'Column Break',
-        'insert_after': 'section_actual_structure',
+        'insert_after': 'section_actual_structure_totals',
         'permlevel': 0,
         'hidden': 0
-    }
-    upsert_cf(col_left)
+    })
 
-    # 3. Earnings table
-    earnings = {
+    # Actual Gross Pay (left)
+    upsert_cf({
         'doctype': 'Custom Field',
         'dt': target,
-        'fieldname': 'actual_structure_earnings',
-        'label': 'Earnings',
-        'fieldtype': 'Table',
-        'insert_after': 'col_actual_structure_left',
-        'options': 'Actual Structure',
+        'fieldname': 'actual_gross_pay',
+        'label': 'Actual Gross Pay',
+        'fieldtype': 'Currency',
+        'insert_after': 'col_actual_structure_totals_left',
         'permlevel': 0,
-        'hidden': 0
-    }
-    upsert_cf(earnings)
+        'hidden': 0,
+        'read_only': 1,
+        'precision': 2,
+        'default': 0
+    })
 
-    # 4. Right Column Break
-    col_right = {
+    # right column for the deduction field
+    upsert_cf({
         'doctype': 'Custom Field',
         'dt': target,
-        'fieldname': 'col_actual_structure_right',
+        'fieldname': 'col_actual_structure_totals_right',
         'label': 'Column Break',
         'fieldtype': 'Column Break',
-        'insert_after': 'actual_structure_earnings',
+        'insert_after': 'actual_gross_pay',
         'permlevel': 0,
         'hidden': 0
-    }
-    upsert_cf(col_right)
+    })
 
-    # 5. Deductions table
-    deductions = {
+    # Actual Total Deduction (right)
+    upsert_cf({
         'doctype': 'Custom Field',
         'dt': target,
-        'fieldname': 'actual_structure_deductions',
-        'label': 'Deductions',
-        'fieldtype': 'Table',
-        'insert_after': 'col_actual_structure_right',
-        'options': 'Actual Structure',
+        'fieldname': 'actual_total_deduction',
+        'label': 'Actual Total Deduction',
+        'fieldtype': 'Currency',
+        'insert_after': 'col_actual_structure_totals_right',
         'permlevel': 0,
-        'hidden': 0
-    }
-    upsert_cf(deductions)
+        'hidden': 0,
+        'read_only': 1,
+        'precision': 2,
+        'default': 0
+    })
 
+    # commit and log
     frappe.db.commit()
-    frappe.log('Layout + table fields created/updated on %s' % target)
-
-
-# End of patch
+    frappe.log('Layout + Actual Structure table & totals fields created/updated on %s' % target)

@@ -1,15 +1,34 @@
+# apps/library_management/library_management/hooks.py
+
 app_name = "library_management"
 app_title = "Library Management"
 app_publisher = "Akash"
 app_description = "App For Managing Library"
 app_email = "akashper008@gmail.com"
-app_license = "mit"
+app_license = "MIT"
+
+# -----------------------
+# Includes
+# -----------------------
 
 doctype_js = {
     "Library Member": "public/js/library_member.js",
     "Library Transaction": "public/js/library_transaction.js",
-    "Library Member": "public/js/library_member_list.js"
+    # If this was intended as a list view script, keep it; otherwise you can remove/adjust
+    "Library Member List": "public/js/library_member_list.js",
+    # Salary Slip client script (custom preview/populate UI)
+    "Salary Slip": "public/js/salary_slip_actual_structure.js"
 }
+
+page_js = {
+    "my-library-page": "public/js/my_library_page.js"
+}
+
+# -----------------------
+# Fixtures / after_migrate
+# -----------------------
+
+fixtures = ["Custom Field"]
 
 def patch_items():
     import library_management.patches.item_patch
@@ -17,101 +36,66 @@ def patch_items():
 after_migrate = [
     "library_management.custom.item_custom_fields.create_custom_fields",
     "library_management.custom.create_sales_fields.create_custom_fields",
-    "library_management.hooks.patch_items"
+    "library_management.hooks.patch_items",
 ]
 
-fixtures = ["Custom Field"]
+# -----------------------
+# Doc Events
+# -----------------------
 
-page_js = {
-    "my-library-page": "public/js/my_library_page.js"
-}
-website_context = {
-    "my_value": "This is injected from Python"
-}
 doc_events = {
     "Sales Invoice": {
         "before_insert": "library_management.api.copy_purity_stone_weight"
     },
     "Salary Slip": {
-        "validate": "library_management.salary_helpers.populate_actual_structure_from_salary_structure",
-        # optionally also "onload": ... if you want UI load-time population,
-        # or "before_save": ...
+        "validate": "library_management.salary_helpers.populate_actual_structure_from_salary_structure"
     }
+    #  "Salary Slip": {
+    #     "validate": "library_management.salary_helpers.sync_actual_deductions_to_builtin"
+    # }
+    # "Salary Slip": {
+    # "validate": [
+    #     "library_management.salary_helpers.populate_actual_structure_from_salary_structure",
+    #     "library_management.salary_helpers.sync_actual_deductions_to_builtin"
+    # ],
+    # we intentionally do NOT overwrite ERPNext earnings on before_submit
+# }
+
 }
 
-
-
-# doc_events = {
-#     "Sales Invoice": {
-#         "before_insert": "library_management.api.copy_custom_fields_from_sales_order"
-#     }}
+# -----------------------
+# Override / Custom mappings (none by default)
+# -----------------------
 
 override_whitelisted_methods = {}
 
-# Import monkey patch so it runs on startup
-from .patches import item_patch
+# -----------------------
+# Monkey patches (load carefully)
+# -----------------------
 
+try:
+    # import optional monkey patch modules here, but avoid running heavy code at import time
+    # import library_management.patches.item_patch
+    # import library_management.patches.purchase_invoice_patch
+    pass
+except Exception:
+    import frappe
+    frappe.log("library_management: failed to import optional monkey patches", "library_management")
 
-fixtures = [
-    {
-        "dt": "Custom Field",
-        "filters": [
-            ["name", "in", [
-                "Item-purity",
-                "Item-stone_weight",
-                "Sales Order Item-purity",
-                "Sales Order Item-stone_weight",
-                "Sales Invoice Item-purity",
-                "Sales Invoice Item-stone_weight"
-            ]]
-        ]
-    }
-]
+# -----------------------
+# Other defaults (kept commented for reference)
+# -----------------------
+# (omitted for brevity)
 
-# hooks.py
-# Map custom fields from Sales Order Item → Sales Invoice Item
-custom_field_map = {
-    "Sales Order Item": {
-        "Sales Invoice Item": ["purity", "stone_weight"]
-    }
-}
+# -----------------------
+# Other sample / commented configs kept below for reference (no-op)
+# -----------------------
 
-
-# Add custom endpoint
-override_whitelisted_methods.update({
-    "your_app.api.quotation_material_cost.update_material_cost_from_quotation": "your_app.api.quotation_material_cost.update_material_cost_from_quotation"
-})
-
-# my_custom_app/hooks.py
-
-
-
-# Apps
-# ------------------
-
-# required_apps = []
-
-# Each item in the list will be shown as an app in the apps page
-# add_to_apps_screen = [
-# 	{
-# 		"name": "library_management",
-# 		"logo": "/assets/library_management/logo.png",
-# 		"title": "Library Management",
-# 		"route": "/library_management",
-# 		"has_permission": "library_management.api.permission.has_app_permission"
-# 	}
-# ]
-
-# Includes in <head>
-# ------------------
-
-# include js, css files in header of desk.html
 # app_include_css = "/assets/library_management/css/library_management.css"
 # app_include_js = "/assets/library_management/js/library_management.js"
-
-# include js, css files in header of web template
 # web_include_css = "/assets/library_management/css/library_management.css"
 # web_include_js = "/assets/library_management/js/library_management.js"
+# ... (other defaults omitted)
 
 # include custom scss in every website theme (without file extension ".scss")
 # website_theme_scss = "library_management/public/scss/website"

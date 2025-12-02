@@ -1,0 +1,7 @@
+{
+  "doctype": "Page",
+  "name": "my-library-page",
+  "module": "Library Management",
+  "title": "My Library Page",
+  "standard": "Yes"
+}

@@ -1,0 +1,18 @@
+{
+  "doctype": "DocType",
+  "name": "Actual Structure",
+  "module": "Library Management",
+  "custom": 1,
+  "istable": 1,
+  "fields": [
+    { "fieldname": "salary_component", "label": "Component", "fieldtype": "Link", "options": "Salary Component", "reqd": 1 },
+    { "fieldname": "amount", "label": "Amount", "fieldtype": "Currency" },
+    { "fieldname": "base", "label": "Base", "fieldtype": "Currency" },
+    { "fieldname": "abbr", "label": "Abbr", "fieldtype": "Data" },
+    { "fieldname": "year_to_date", "label": "Year To Date", "fieldtype": "Currency" },
+    { "fieldname": "category", "label": "Category", "fieldtype": "Select", "options": "Earning\nDeduction", "default": "Earning" }
+  ],
+  "permissions": [
+    { "role": "System Manager", "read": 1, "write": 1, "create": 1, "delete": 1 }
+  ]
+}
